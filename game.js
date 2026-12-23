@@ -54,10 +54,10 @@ const monochords = [
 // Vibrating strings attached to monochords / anchor posts
 const stringSystem = {
     strings: [
-        { x1: 355, y1: 185, x2: 555, y2: 185, amplitude: 0, phase: 0, freq: 18, color: "#9bf6ff" },
-        { x1: 355, y1: 205, x2: 555, y2: 205, amplitude: 0, phase: 1.2, freq: 22, color: "#a0c4ff" },
-        { x1: 355, y1: 225, x2: 555, y2: 225, amplitude: 0, phase: 2.4, freq: 26, color: "#bdb2ff" },
-        { x1: 585, y1: 278, x2: 695, y2: 278, amplitude: 0, phase: 0.6, freq: 20, color: "#ffd6a5" }
+        { x1: 355, y1: 185, x2: 555, y2: 185, bridgeT: 0.35, amplitude: 0, phase: 0, freq: 18, color: "#9bf6ff" },
+        { x1: 355, y1: 205, x2: 555, y2: 205, bridgeT: 0.55, amplitude: 0, phase: 1.2, freq: 22, color: "#a0c4ff" },
+        { x1: 355, y1: 225, x2: 555, y2: 225, bridgeT: 0.72, amplitude: 0, phase: 2.4, freq: 26, color: "#bdb2ff" },
+        { x1: 585, y1: 278, x2: 695, y2: 278, bridgeT: 0.5, amplitude: 0, phase: 0.6, freq: 20, color: "#ffd6a5" }
     ]
 };
 
@@ -97,10 +97,12 @@ const sculptures = [
     }
 ];
 
-// Mechanical gear & piston structure
+// Mechanical gear & momentum-crank structure
 const mechanism = {
     x: 210,
     y: 415,
+    momentum: 0,
+    maxMomentum: 6,
     gears: [
         { ox: 0, oy: 0, radius: 30, teeth: 12, angle: 0, ratio: 1 },
         { ox: 48, oy: -20, radius: 20, teeth: 8, angle: 0.3, ratio: -1.5 },
@@ -155,6 +157,14 @@ function getCanvasMousePos(e) {
 }
 
 function findComponentAt(mx, my) {
+    // Check string mechanical bridges first
+    for (const s of stringSystem.strings) {
+        const bx = s.x1 + (s.x2 - s.x1) * s.bridgeT;
+        const by = s.y1 + (s.y2 - s.y1) * s.bridgeT;
+        if (Math.hypot(mx - bx, my - by) < 12) {
+            return { type: "stringBridge", ref: s };
+        }
+    }
     // Check mirrors
     for (const mir of mirrors) {
         if (Math.hypot(mx - mir.x, my - mir.y) < 30) {
@@ -225,8 +235,15 @@ canvas.addEventListener("mousedown", (e) => {
 canvas.addEventListener("mousemove", (e) => {
     const { x: mx, y: my } = getCanvasMousePos(e);
     if (selectedComponent) {
-        selectedComponent.ref.x = Math.max(40, Math.min(GAME_WIDTH - 40, mx - dragOffsetX));
-        selectedComponent.ref.y = Math.max(40, Math.min(GAME_HEIGHT - 40, my - dragOffsetY));
+        if (selectedComponent.type === "stringBridge") {
+            const s = selectedComponent.ref;
+            const t = (mx - s.x1) / (s.x2 - s.x1);
+            s.bridgeT = Math.max(0.15, Math.min(0.85, t));
+            s.amplitude = Math.max(s.amplitude, 6);
+        } else {
+            selectedComponent.ref.x = Math.max(40, Math.min(GAME_WIDTH - 40, mx - dragOffsetX));
+            selectedComponent.ref.y = Math.max(40, Math.min(GAME_HEIGHT - 40, my - dragOffsetY));
+        }
     } else {
         hoveredComponent = findComponentAt(mx, my);
         canvas.style.cursor = hoveredComponent ? "grab" : "default";
@@ -255,12 +272,19 @@ function update(dt) {
         sc.angle += env.wind * 1.4 * sc.direction * dt;
     }
 
-    const baseGearSpeed = 0.8 + Math.abs(env.wind) * 0.35;
+    // Momentum-crank mechanism: hold C to crank and build momentum
+    if (keys["KeyC"]) {
+        mechanism.momentum = Math.min(mechanism.maxMomentum, mechanism.momentum + 4.5 * dt);
+    } else {
+        mechanism.momentum = Math.max(0, mechanism.momentum - 1.4 * dt);
+    }
+
+    const baseGearSpeed = 0.8 + Math.abs(env.wind) * 0.35 + mechanism.momentum * 1.1;
     for (const g of mechanism.gears) {
         g.angle += baseGearSpeed * g.ratio * dt;
     }
 
-    const windExcitation = Math.abs(env.wind) * 0.9;
+    const windExcitation = Math.abs(env.wind) * 0.9 + mechanism.momentum * 1.3;
     for (const s of stringSystem.strings) {
         s.phase += s.freq * dt;
         if (s.amplitude < windExcitation) {
@@ -439,14 +463,23 @@ function renderMonochords() {
 
 function renderStrings() {
     for (const s of stringSystem.strings) {
-        const midX = (s.x1 + s.x2) / 2;
-        const midY = (s.y1 + s.y2) / 2 + Math.sin(s.phase) * s.amplitude;
+        const bx = s.x1 + (s.x2 - s.x1) * s.bridgeT;
+        const by = s.y1 + (s.y2 - s.y1) * s.bridgeT;
+
+        // Left segment (frequency scales inversely with length)
+        const leftMidX = (s.x1 + bx) / 2;
+        const leftMidY = (s.y1 + by) / 2 + Math.sin(s.phase / Math.max(0.2, s.bridgeT)) * s.amplitude * s.bridgeT;
+
+        // Right segment
+        const rightMidX = (bx + s.x2) / 2;
+        const rightMidY = (by + s.y2) / 2 - Math.sin(s.phase / Math.max(0.2, 1 - s.bridgeT)) * s.amplitude * (1 - s.bridgeT);
 
         ctx.strokeStyle = s.color;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(s.x1, s.y1);
-        ctx.quadraticCurveTo(midX, midY, s.x2, s.y2);
+        ctx.quadraticCurveTo(leftMidX, leftMidY, bx, by);
+        ctx.quadraticCurveTo(rightMidX, rightMidY, s.x2, s.y2);
         ctx.stroke();
 
         // Anchor nodes
@@ -455,6 +488,13 @@ function renderStrings() {
         ctx.arc(s.x1, s.y1, 2.5, 0, Math.PI * 2);
         ctx.arc(s.x2, s.y2, 2.5, 0, Math.PI * 2);
         ctx.fill();
+
+        // Movable mechanical bridge saddle
+        ctx.fillStyle = "#ffd166";
+        ctx.strokeStyle = "#1d3557";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx - 4, by - 7, 8, 14);
+        ctx.strokeRect(bx - 4, by - 7, 8, 14);
     }
 }
 
@@ -733,6 +773,13 @@ function renderSelectionHighlight() {
         ctx.stroke();
     } else if (active.type === "mechanism") {
         ctx.strokeRect(active.ref.x - 72, active.ref.y - 46, 148, 114);
+    } else if (active.type === "stringBridge") {
+        const s = active.ref;
+        const bx = s.x1 + (s.x2 - s.x1) * s.bridgeT;
+        const by = s.y1 + (s.y2 - s.y1) * s.bridgeT;
+        ctx.beginPath();
+        ctx.arc(bx, by, 12, 0, Math.PI * 2);
+        ctx.stroke();
     }
     ctx.restore();
 }
@@ -742,7 +789,7 @@ function renderHUD() {
     ctx.font = "13px system-ui, sans-serif";
     ctx.textAlign = "left";
     ctx.fillText(
-        `Wind: ${env.wind.toFixed(1)}  |  [W/A/S/D] Move  |  [←/→] Wind  |  [Space] Bridge  |  Drag gears/mirrors/sculptures`,
+        `Wind: ${env.wind.toFixed(1)}  |  Crank: ${mechanism.momentum.toFixed(1)} [Hold C]  |  [W/A/S/D] Move  |  [Space] Bridge  |  Drag bridges/gears/mirrors`,
         16,
         26
     );
