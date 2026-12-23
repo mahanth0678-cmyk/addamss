@@ -138,6 +138,46 @@ const player = {
 };
 
 const keys = {};
+let dropThroughTimer = 0;
+
+// Mouse drag state for mechanical components
+let selectedComponent = null;
+let hoveredComponent = null;
+let dragOffsetX = 0;
+let dragOffsetY = 0;
+
+function getCanvasMousePos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: (e.clientX - rect.left) * (GAME_WIDTH / rect.width),
+        y: (e.clientY - rect.top) * (GAME_HEIGHT / rect.height)
+    };
+}
+
+function findComponentAt(mx, my) {
+    // Check mirrors
+    for (const mir of mirrors) {
+        if (Math.hypot(mx - mir.x, my - mir.y) < 30) {
+            return { type: "mirror", ref: mir };
+        }
+    }
+    // Check kinetic sculptures (hub)
+    for (const sc of sculptures) {
+        if (Math.hypot(mx - sc.x, my - sc.y) < sc.radius) {
+            return { type: "sculpture", ref: sc };
+        }
+    }
+    // Check mechanical gear housing
+    if (
+        mx >= mechanism.x - 68 &&
+        mx <= mechanism.x + 72 &&
+        my >= mechanism.y - 42 &&
+        my <= mechanism.y + 64
+    ) {
+        return { type: "mechanism", ref: mechanism };
+    }
+    return null;
+}
 
 // Input handlers
 window.addEventListener("keydown", (e) => {
@@ -160,11 +200,18 @@ window.addEventListener("keyup", (e) => {
     keys[e.code] = false;
 });
 
-canvas.addEventListener("click", (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const mx = (e.clientX - rect.left) * (GAME_WIDTH / rect.width);
-    const my = (e.clientY - rect.top) * (GAME_HEIGHT / rect.height);
+canvas.addEventListener("mousedown", (e) => {
+    const { x: mx, y: my } = getCanvasMousePos(e);
+    const hit = findComponentAt(mx, my);
+    if (hit) {
+        selectedComponent = hit;
+        dragOffsetX = mx - hit.ref.x;
+        dragOffsetY = my - hit.ref.y;
+        canvas.style.cursor = "grabbing";
+        return;
+    }
 
+    // Pluck strings if not dragging a component
     for (const s of stringSystem.strings) {
         if (mx >= s.x1 && mx <= s.x2) {
             const midY = (s.y1 + s.y2) / 2;
@@ -172,6 +219,24 @@ canvas.addEventListener("click", (e) => {
                 s.amplitude = 14;
             }
         }
+    }
+});
+
+canvas.addEventListener("mousemove", (e) => {
+    const { x: mx, y: my } = getCanvasMousePos(e);
+    if (selectedComponent) {
+        selectedComponent.ref.x = Math.max(40, Math.min(GAME_WIDTH - 40, mx - dragOffsetX));
+        selectedComponent.ref.y = Math.max(40, Math.min(GAME_HEIGHT - 40, my - dragOffsetY));
+    } else {
+        hoveredComponent = findComponentAt(mx, my);
+        canvas.style.cursor = hoveredComponent ? "grab" : "default";
+    }
+});
+
+window.addEventListener("mouseup", () => {
+    if (selectedComponent) {
+        selectedComponent = null;
+        canvas.style.cursor = hoveredComponent ? "grab" : "default";
     }
 });
 
@@ -221,10 +286,20 @@ function updatePlayer(dt) {
         player.facing = moveDir;
     }
 
-    // Jump
+    // Up (Jump)
     if (keys["KeyW"] && player.onGround) {
         player.vy = player.jumpForce;
         player.onGround = false;
+    }
+
+    // Down (drop through thin platforms or fast-fall)
+    if (dropThroughTimer > 0) dropThroughTimer -= dt;
+    if (keys["KeyS"]) {
+        if (player.onGround) {
+            dropThroughTimer = 0.2;
+        } else {
+            player.vy += player.gravity * 0.6 * dt;
+        }
     }
 
     // Apply gravity
@@ -247,6 +322,9 @@ function updatePlayer(dt) {
     }
 
     for (const col of colliders) {
+        // Allow dropping through thin elevated platforms when pressing S
+        if (dropThroughTimer > 0 && col.h <= 20) continue;
+
         const withinX = player.x + player.width > col.x && player.x < col.x + col.w;
         const fallingOnto = player.vy >= 0 && prevBottom <= col.y + 6 && player.y + player.height >= col.y;
         if (withinX && fallingOnto) {
@@ -636,12 +714,35 @@ function renderPlayer() {
     ctx.restore();
 }
 
+function renderSelectionHighlight() {
+    const active = selectedComponent || hoveredComponent;
+    if (!active) return;
+
+    ctx.save();
+    ctx.strokeStyle = selectedComponent ? "#ffd166" : "rgba(255, 209, 102, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+
+    if (active.type === "mirror") {
+        ctx.beginPath();
+        ctx.arc(active.ref.x, active.ref.y, 32, 0, Math.PI * 2);
+        ctx.stroke();
+    } else if (active.type === "sculpture") {
+        ctx.beginPath();
+        ctx.arc(active.ref.x, active.ref.y, active.ref.radius + 8, 0, Math.PI * 2);
+        ctx.stroke();
+    } else if (active.type === "mechanism") {
+        ctx.strokeRect(active.ref.x - 72, active.ref.y - 46, 148, 114);
+    }
+    ctx.restore();
+}
+
 function renderHUD() {
     ctx.fillStyle = "rgba(237, 242, 244, 0.78)";
     ctx.font = "13px system-ui, sans-serif";
     ctx.textAlign = "left";
     ctx.fillText(
-        `Wind: ${env.wind.toFixed(1)}  |  [A/D/W] Move & Jump  |  [←/→] Wind  |  [Space] Bridge  |  [E] Lever`,
+        `Wind: ${env.wind.toFixed(1)}  |  [W/A/S/D] Move  |  [←/→] Wind  |  [Space] Bridge  |  Drag gears/mirrors/sculptures`,
         16,
         26
     );
@@ -659,6 +760,7 @@ function render() {
     renderMirrors();
     renderSwitches();
     renderBridge();
+    renderSelectionHighlight();
     renderPlayer();
     renderHUD();
 }
