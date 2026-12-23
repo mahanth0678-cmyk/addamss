@@ -23,24 +23,74 @@ const windParticles = Array.from({ length: 45 }, () => ({
     alpha: 0.12 + Math.random() * 0.25
 }));
 
+// Platforms
+const platforms = [
+    { x: 0, y: 480, w: 315, h: 120, trim: "#4a4e69", body: "#2b2d42" },
+    { x: 495, y: 480, w: 305, h: 120, trim: "#4a4e69", body: "#2b2d42" },
+    { x: 80, y: 340, w: 150, h: 18, trim: "#6c757d", body: "#343a40" },
+    { x: 560, y: 320, w: 160, h: 18, trim: "#6c757d", body: "#343a40" }
+];
+
+// Monochord mechanisms (soundboxes + tuning pegs + bridges)
+const monochords = [
+    {
+        x: 345,
+        y: 160,
+        w: 220,
+        h: 22,
+        pegCount: 3,
+        label: "MONOCHORD-A"
+    },
+    {
+        x: 575,
+        y: 298,
+        w: 130,
+        h: 20,
+        pegCount: 2,
+        label: "MONOCHORD-B"
+    }
+];
+
+// Vibrating strings attached to monochords / anchor posts
+const stringSystem = {
+    strings: [
+        { x1: 355, y1: 185, x2: 555, y2: 185, amplitude: 0, phase: 0, freq: 18, color: "#9bf6ff" },
+        { x1: 355, y1: 205, x2: 555, y2: 205, amplitude: 0, phase: 1.2, freq: 22, color: "#a0c4ff" },
+        { x1: 355, y1: 225, x2: 555, y2: 225, amplitude: 0, phase: 2.4, freq: 26, color: "#bdb2ff" },
+        { x1: 585, y1: 278, x2: 695, y2: 278, amplitude: 0, phase: 0.6, freq: 20, color: "#ffd6a5" }
+    ]
+};
+
+// Interactive switches (lever / pressure pad)
+const switches = [
+    { x: 265, y: 480, w: 32, h: 10, active: false, type: "pad", color: "#06d6a0" },
+    { x: 525, y: 480, w: 24, h: 28, active: true, type: "lever", color: "#ffd166" }
+];
+
+// Reflective mirrors
+const mirrors = [
+    { x: 155, y: 315, length: 48, angle: -Math.PI / 4, tint: "#a8dadc" },
+    { x: 640, y: 445, length: 52, angle: Math.PI / 5, tint: "#a8dadc" }
+];
+
 // Wind-powered kinetic sculptures
 const sculptures = [
     {
-        x: 135,
-        y: 320,
-        poleHeight: 160,
+        x: 115,
+        y: 220,
+        poleHeight: 120,
         blades: 6,
-        radius: 58,
+        radius: 48,
         angle: 0,
         direction: 1,
         accent: "#6ec6ff"
     },
     {
-        x: 675,
-        y: 290,
-        poleHeight: 190,
+        x: 715,
+        y: 250,
+        poleHeight: 230,
         blades: 8,
-        radius: 46,
+        radius: 44,
         angle: 0.5,
         direction: -1,
         accent: "#ffd166"
@@ -49,23 +99,12 @@ const sculptures = [
 
 // Mechanical gear & piston structure
 const mechanism = {
-    x: 250,
-    y: 410,
+    x: 210,
+    y: 415,
     gears: [
-        { ox: 0, oy: 0, radius: 34, teeth: 12, angle: 0, ratio: 1 },
-        { ox: 54, oy: -22, radius: 22, teeth: 8, angle: 0.3, ratio: -1.5 },
-        { ox: -48, oy: 26, radius: 26, teeth: 10, angle: 0.1, ratio: -1.2 }
-    ]
-};
-
-// Aeolian vibrating strings stretched between two towers
-const stringSystem = {
-    x1: 350,
-    x2: 560,
-    strings: [
-        { y1: 185, y2: 195, amplitude: 0, phase: 0, freq: 18, color: "#9bf6ff" },
-        { y1: 205, y2: 215, amplitude: 0, phase: 1.2, freq: 22, color: "#a0c4ff" },
-        { y1: 225, y2: 235, amplitude: 0, phase: 2.4, freq: 26, color: "#bdb2ff" }
+        { ox: 0, oy: 0, radius: 30, teeth: 12, angle: 0, ratio: 1 },
+        { ox: 48, oy: -20, radius: 20, teeth: 8, angle: 0.3, ratio: -1.5 },
+        { ox: -42, oy: 22, radius: 24, teeth: 10, angle: 0.1, ratio: -1.2 }
     ]
 };
 
@@ -74,34 +113,36 @@ const bridge = {
     pivotX: 310,
     pivotY: 480,
     length: 185,
-    angle: 0,          // 0 = closed (horizontal), -0.95 = raised
+    angle: 0,
     targetAngle: 0,
     isOpen: false
 };
 
-// Input: Space toggles bridge, ArrowLeft/Right adjusts wind
+// Input handlers
 window.addEventListener("keydown", (e) => {
     if (e.code === "Space") {
         e.preventDefault();
         bridge.isOpen = !bridge.isOpen;
         bridge.targetAngle = bridge.isOpen ? -0.95 : 0;
+        switches[0].active = bridge.isOpen;
     } else if (e.code === "ArrowRight") {
         env.baseWind = Math.min(3.5, env.baseWind + 0.3);
     } else if (e.code === "ArrowLeft") {
         env.baseWind = Math.max(-3.5, env.baseWind - 0.3);
+    } else if (e.code === "KeyE") {
+        switches[1].active = !switches[1].active;
     }
 });
 
-// Click near strings to pluck them
 canvas.addEventListener("click", (e) => {
     const rect = canvas.getBoundingClientRect();
     const mx = (e.clientX - rect.left) * (GAME_WIDTH / rect.width);
     const my = (e.clientY - rect.top) * (GAME_HEIGHT / rect.height);
 
-    if (mx >= stringSystem.x1 && mx <= stringSystem.x2) {
-        for (const s of stringSystem.strings) {
+    for (const s of stringSystem.strings) {
+        if (mx >= s.x1 && mx <= s.x2) {
             const midY = (s.y1 + s.y2) / 2;
-            if (Math.abs(my - midY) < 25) {
+            if (Math.abs(my - midY) < 18) {
                 s.amplitude = 14;
             }
         }
@@ -110,10 +151,8 @@ canvas.addEventListener("click", (e) => {
 
 function update(dt) {
     env.time += dt;
-    // Gentle oscillating wind gust
     env.windGust = Math.sin(env.time * 0.7) * 0.45 + Math.sin(env.time * 1.9) * 0.2;
 
-    // Update wind particles
     for (const p of windParticles) {
         p.x += env.wind * 95 * p.speedFactor * dt;
         p.y += Math.sin(env.time * 2 + p.x * 0.02) * 10 * dt;
@@ -121,18 +160,15 @@ function update(dt) {
         if (p.x < -30) p.x = GAME_WIDTH + 30;
     }
 
-    // Update kinetic sculptures
     for (const sc of sculptures) {
         sc.angle += env.wind * 1.4 * sc.direction * dt;
     }
 
-    // Update mechanical gears
     const baseGearSpeed = 0.8 + Math.abs(env.wind) * 0.35;
     for (const g of mechanism.gears) {
         g.angle += baseGearSpeed * g.ratio * dt;
     }
 
-    // Update vibrating strings (wind excites them slightly, plus decay)
     const windExcitation = Math.abs(env.wind) * 0.9;
     for (const s of stringSystem.strings) {
         s.phase += s.freq * dt;
@@ -143,11 +179,14 @@ function update(dt) {
         }
     }
 
-    // Smoothly animate movable bridge
     bridge.angle += (bridge.targetAngle - bridge.angle) * Math.min(1, dt * 4);
 }
 
-function drawBackground() {
+/* ========================
+   CANVAS RENDERING SYSTEM
+   ======================== */
+
+function renderBackground() {
     const sky = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
     sky.addColorStop(0, "#141829");
     sky.addColorStop(0.6, "#232946");
@@ -165,9 +204,8 @@ function drawBackground() {
     ctx.lineTo(0, GAME_HEIGHT);
     ctx.closePath();
     ctx.fill();
-}
 
-function drawWindParticles() {
+    // Wind particles
     ctx.save();
     ctx.lineCap = "round";
     for (const p of windParticles) {
@@ -181,67 +219,140 @@ function drawWindParticles() {
     ctx.restore();
 }
 
-function drawTerrain() {
-    // Left cliff & platform
-    ctx.fillStyle = "#2b2d42";
-    ctx.fillRect(0, 480, 315, 120);
-    ctx.fillStyle = "#4a4e69";
-    ctx.fillRect(0, 480, 315, 8);
-
-    // Right cliff & platform
-    ctx.fillStyle = "#2b2d42";
-    ctx.fillRect(495, 480, 305, 120);
-    ctx.fillStyle = "#4a4e69";
-    ctx.fillRect(495, 480, 305, 8);
+function renderPlatforms() {
+    for (const plat of platforms) {
+        ctx.fillStyle = plat.body;
+        ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
+        ctx.fillStyle = plat.trim;
+        ctx.fillRect(plat.x, plat.y, plat.w, 6);
+    }
 
     // Chasm water/mist at bottom
     ctx.fillStyle = "#121624";
     ctx.fillRect(315, 565, 180, 35);
 }
 
-function drawKineticSculpture(sc) {
-    // Support pole
-    ctx.strokeStyle = "#8d99ae";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(sc.x, sc.y);
-    ctx.lineTo(sc.x, sc.y + sc.poleHeight);
-    ctx.stroke();
+function renderMonochords() {
+    for (const m of monochords) {
+        // Soundbox body
+        ctx.fillStyle = "#5c4d42";
+        ctx.fillRect(m.x, m.y, m.w, m.h);
+        ctx.strokeStyle = "#8d7b68";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(m.x, m.y, m.w, m.h);
 
-    // Rotating kinetic blades
-    ctx.save();
-    ctx.translate(sc.x, sc.y);
-    ctx.rotate(sc.angle);
+        // Acoustic sound hole
+        ctx.fillStyle = "#2b211b";
+        ctx.beginPath();
+        ctx.arc(m.x + m.w / 2, m.y + m.h / 2, 6, 0, Math.PI * 2);
+        ctx.fill();
 
-    for (let i = 0; i < sc.blades; i++) {
-        const a = (i * Math.PI * 2) / sc.blades;
-        ctx.save();
-        ctx.rotate(a);
+        // Tuning pegs on left
+        ctx.fillStyle = "#d4a373";
+        for (let i = 0; i < m.pegCount; i++) {
+            ctx.beginPath();
+            ctx.arc(m.x + 10 + i * 10, m.y + m.h / 2, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
 
-        // Arm
-        ctx.strokeStyle = "#edf2f4";
+        // Bridge nut on right
+        ctx.fillStyle = "#e9ecef";
+        ctx.fillRect(m.x + m.w - 14, m.y - 3, 4, m.h + 6);
+    }
+
+    // Support posts for main monochord
+    ctx.fillStyle = "#5c6382";
+    ctx.fillRect(348, 182, 8, 298);
+    ctx.fillRect(554, 182, 8, 298);
+}
+
+function renderStrings() {
+    for (const s of stringSystem.strings) {
+        const midX = (s.x1 + s.x2) / 2;
+        const midY = (s.y1 + s.y2) / 2 + Math.sin(s.phase) * s.amplitude;
+
+        ctx.strokeStyle = s.color;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(sc.radius, 0);
+        ctx.moveTo(s.x1, s.y1);
+        ctx.quadraticCurveTo(midX, midY, s.x2, s.y2);
         ctx.stroke();
 
-        // Wind cup / vane
-        ctx.fillStyle = sc.accent;
+        // Anchor nodes
+        ctx.fillStyle = "#edf2f4";
         ctx.beginPath();
-        ctx.arc(sc.radius, 0, 8, -Math.PI * 0.5, Math.PI * 0.5);
+        ctx.arc(s.x1, s.y1, 2.5, 0, Math.PI * 2);
+        ctx.arc(s.x2, s.y2, 2.5, 0, Math.PI * 2);
         ctx.fill();
+    }
+}
+
+function renderSwitches() {
+    for (const sw of switches) {
+        if (sw.type === "pad") {
+            ctx.fillStyle = "#495057";
+            ctx.fillRect(sw.x - sw.w / 2, sw.y - 6, sw.w, 6);
+            ctx.fillStyle = sw.active ? sw.color : "#e63946";
+            ctx.fillRect(sw.x - sw.w / 2 + 4, sw.y - (sw.active ? 8 : 11), sw.w - 8, 4);
+        } else if (sw.type === "lever") {
+            // Base
+            ctx.fillStyle = "#495057";
+            ctx.fillRect(sw.x - 10, sw.y - 8, 20, 8);
+
+            // Lever arm
+            const tilt = sw.active ? 0.45 : -0.45;
+            ctx.save();
+            ctx.translate(sw.x, sw.y - 8);
+            ctx.rotate(tilt);
+            ctx.strokeStyle = "#adb5bd";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(0, -22);
+            ctx.stroke();
+
+            ctx.fillStyle = sw.active ? sw.color : "#e63946";
+            ctx.beginPath();
+            ctx.arc(0, -22, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+}
+
+function renderMirrors() {
+    for (const mir of mirrors) {
+        // Pedestal mount
+        ctx.strokeStyle = "#6c757d";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(mir.x, mir.y);
+        ctx.lineTo(mir.x, mir.y + 25);
+        ctx.stroke();
+
+        // Mirror surface
+        ctx.save();
+        ctx.translate(mir.x, mir.y);
+        ctx.rotate(mir.angle);
+
+        // Backing
+        ctx.fillStyle = "#343a40";
+        ctx.fillRect(-mir.length / 2, -4, mir.length, 8);
+
+        // Reflective glass face
+        ctx.fillStyle = mir.tint;
+        ctx.fillRect(-mir.length / 2, -4, mir.length, 3);
+
+        // Specular highlight
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-mir.length / 3, -2.5);
+        ctx.lineTo(mir.length / 4, -2.5);
+        ctx.stroke();
 
         ctx.restore();
     }
-
-    // Center hub
-    ctx.fillStyle = "#edf2f4";
-    ctx.beginPath();
-    ctx.arc(0, 0, 7, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
 }
 
 function drawGear(cx, cy, radius, teeth, angle, color) {
@@ -272,7 +383,6 @@ function drawGear(cx, cy, radius, teeth, angle, color) {
     ctx.fill();
     ctx.stroke();
 
-    // Axle hole
     ctx.fillStyle = "#1e1e2a";
     ctx.beginPath();
     ctx.arc(0, 0, radius * 0.25, 0, Math.PI * 2);
@@ -281,13 +391,12 @@ function drawGear(cx, cy, radius, teeth, angle, color) {
     ctx.restore();
 }
 
-function drawMechanism() {
-    // Housing frame
+function renderMechanisms() {
     ctx.fillStyle = "#3a3f58";
-    ctx.fillRect(mechanism.x - 75, mechanism.y - 45, 155, 115);
+    ctx.fillRect(mechanism.x - 68, mechanism.y - 42, 140, 106);
     ctx.strokeStyle = "#5c6382";
     ctx.lineWidth = 2;
-    ctx.strokeRect(mechanism.x - 75, mechanism.y - 45, 155, 115);
+    ctx.strokeRect(mechanism.x - 68, mechanism.y - 42, 140, 106);
 
     const colors = ["#9a8c98", "#c9ada7", "#8d99ae"];
     mechanism.gears.forEach((g, idx) => {
@@ -301,50 +410,70 @@ function drawMechanism() {
         );
     });
 
-    // Oscillating piston rod attached to primary gear
     const mainGear = mechanism.gears[0];
-    const pinX = mechanism.x + Math.cos(mainGear.angle) * 20;
-    const pinY = mechanism.y + Math.sin(mainGear.angle) * 20;
+    const pinX = mechanism.x + Math.cos(mainGear.angle) * 18;
+    const pinY = mechanism.y + Math.sin(mainGear.angle) * 18;
     ctx.strokeStyle = "#f2e9e4";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(pinX, pinY);
-    ctx.lineTo(mechanism.x + 95, mechanism.y);
+    ctx.lineTo(mechanism.x + 86, mechanism.y);
     ctx.stroke();
 }
 
-function drawVibratingStrings() {
-    // Left and right anchor posts
-    ctx.fillStyle = "#5c6382";
-    ctx.fillRect(stringSystem.x1 - 6, 165, 12, 315);
-    ctx.fillRect(stringSystem.x2 - 6, 175, 12, 305);
-
-    for (const s of stringSystem.strings) {
-        const midX = (stringSystem.x1 + stringSystem.x2) / 2;
-        const midY = (s.y1 + s.y2) / 2 + Math.sin(s.phase) * s.amplitude;
-
-        ctx.strokeStyle = s.color;
-        ctx.lineWidth = 2;
+function renderSculptures() {
+    for (const sc of sculptures) {
+        ctx.strokeStyle = "#8d99ae";
+        ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.moveTo(stringSystem.x1, s.y1);
-        ctx.quadraticCurveTo(midX, midY, stringSystem.x2, s.y2);
+        ctx.moveTo(sc.x, sc.y);
+        ctx.lineTo(sc.x, sc.y + sc.poleHeight);
         ctx.stroke();
+
+        ctx.save();
+        ctx.translate(sc.x, sc.y);
+        ctx.rotate(sc.angle);
+
+        for (let i = 0; i < sc.blades; i++) {
+            const a = (i * Math.PI * 2) / sc.blades;
+            ctx.save();
+            ctx.rotate(a);
+
+            ctx.strokeStyle = "#edf2f4";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(sc.radius, 0);
+            ctx.stroke();
+
+            ctx.fillStyle = sc.accent;
+            ctx.beginPath();
+            ctx.arc(sc.radius, 0, 7, -Math.PI * 0.5, Math.PI * 0.5);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        ctx.fillStyle = "#edf2f4";
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
     }
 }
 
-function drawMovableBridge() {
+function renderBridge() {
     ctx.save();
     ctx.translate(bridge.pivotX, bridge.pivotY);
     ctx.rotate(bridge.angle);
 
-    // Bridge deck
     ctx.fillStyle = "#b5838d";
     ctx.fillRect(0, -10, bridge.length, 14);
     ctx.strokeStyle = "#6d6875";
     ctx.lineWidth = 2;
     ctx.strokeRect(0, -10, bridge.length, 14);
 
-    // Guardrail posts
     ctx.strokeStyle = "#e5989b";
     ctx.lineWidth = 2;
     for (let x = 20; x < bridge.length; x += 40) {
@@ -356,7 +485,6 @@ function drawMovableBridge() {
 
     ctx.restore();
 
-    // Suspension cable from left post to bridge tip
     const tipX = bridge.pivotX + Math.cos(bridge.angle) * (bridge.length - 12);
     const tipY = bridge.pivotY + Math.sin(bridge.angle) * (bridge.length - 12) - 10;
     ctx.strokeStyle = "rgba(229, 152, 155, 0.55)";
@@ -367,24 +495,30 @@ function drawMovableBridge() {
     ctx.stroke();
 }
 
-function drawHUD() {
-    ctx.fillStyle = "rgba(237, 242, 244, 0.75)";
+function renderHUD() {
+    ctx.fillStyle = "rgba(237, 242, 244, 0.78)";
     ctx.font = "13px system-ui, sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(`Wind: ${env.wind.toFixed(1)}  |  [←/→] Wind  |  [Space] Bridge  |  Click strings to pluck`, 16, 26);
+    ctx.fillText(
+        `Wind: ${env.wind.toFixed(1)}  |  [←/→] Wind  |  [Space] Bridge  |  [E] Lever  |  Click strings`,
+        16,
+        26
+    );
 }
 
 function render() {
     ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
-    drawBackground();
-    drawWindParticles();
-    drawVibratingStrings();
-    drawTerrain();
-    drawMechanism();
-    sculptures.forEach(drawKineticSculpture);
-    drawMovableBridge();
-    drawHUD();
+    renderBackground();
+    renderPlatforms();
+    renderMonochords();
+    renderStrings();
+    renderMechanisms();
+    renderSculptures();
+    renderMirrors();
+    renderSwitches();
+    renderBridge();
+    renderHUD();
 }
 
 function gameLoop(timestamp) {
