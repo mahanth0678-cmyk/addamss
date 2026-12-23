@@ -118,8 +118,30 @@ const bridge = {
     isOpen: false
 };
 
+// Player character
+const player = {
+    startX: 60,
+    startY: 438,
+    x: 60,
+    y: 438,
+    width: 26,
+    height: 42,
+    vx: 0,
+    vy: 0,
+    speed: 220,
+    jumpForce: -470,
+    gravity: 1150,
+    onGround: false,
+    facing: 1,
+    state: "idle", // "idle" | "run" | "jump"
+    animTime: 0
+};
+
+const keys = {};
+
 // Input handlers
 window.addEventListener("keydown", (e) => {
+    keys[e.code] = true;
     if (e.code === "Space") {
         e.preventDefault();
         bridge.isOpen = !bridge.isOpen;
@@ -132,6 +154,10 @@ window.addEventListener("keydown", (e) => {
     } else if (e.code === "KeyE") {
         switches[1].active = !switches[1].active;
     }
+});
+
+window.addEventListener("keyup", (e) => {
+    keys[e.code] = false;
 });
 
 canvas.addEventListener("click", (e) => {
@@ -180,6 +206,73 @@ function update(dt) {
     }
 
     bridge.angle += (bridge.targetAngle - bridge.angle) * Math.min(1, dt * 4);
+
+    updatePlayer(dt);
+}
+
+function updatePlayer(dt) {
+    // Horizontal movement
+    let moveDir = 0;
+    if (keys["KeyA"]) moveDir -= 1;
+    if (keys["KeyD"]) moveDir += 1;
+
+    player.vx = moveDir * player.speed;
+    if (moveDir !== 0) {
+        player.facing = moveDir;
+    }
+
+    // Jump
+    if (keys["KeyW"] && player.onGround) {
+        player.vy = player.jumpForce;
+        player.onGround = false;
+    }
+
+    // Apply gravity
+    player.vy += player.gravity * dt;
+
+    // Move X and clamp to canvas bounds
+    player.x += player.vx * dt;
+    if (player.x < 0) player.x = 0;
+    if (player.x + player.width > GAME_WIDTH) player.x = GAME_WIDTH - player.width;
+
+    // Move Y and resolve platform collisions
+    const prevBottom = player.y + player.height;
+    player.y += player.vy * dt;
+    player.onGround = false;
+
+    // Collect solid surfaces (platforms + closed bridge)
+    const colliders = [...platforms];
+    if (Math.abs(bridge.angle) < 0.12) {
+        colliders.push({ x: bridge.pivotX, y: bridge.pivotY - 10, w: bridge.length, h: 14 });
+    }
+
+    for (const col of colliders) {
+        const withinX = player.x + player.width > col.x && player.x < col.x + col.w;
+        const fallingOnto = player.vy >= 0 && prevBottom <= col.y + 6 && player.y + player.height >= col.y;
+        if (withinX && fallingOnto) {
+            player.y = col.y - player.height;
+            player.vy = 0;
+            player.onGround = true;
+        }
+    }
+
+    // Respawn if fallen into chasm
+    if (player.y > GAME_HEIGHT + 40) {
+        player.x = player.startX;
+        player.y = player.startY;
+        player.vx = 0;
+        player.vy = 0;
+    }
+
+    // Update animation state
+    if (!player.onGround) {
+        player.state = "jump";
+    } else if (Math.abs(player.vx) > 5) {
+        player.state = "run";
+    } else {
+        player.state = "idle";
+    }
+    player.animTime += dt * (player.state === "run" ? 10 : 3);
 }
 
 /* ========================
@@ -495,12 +588,60 @@ function renderBridge() {
     ctx.stroke();
 }
 
+function renderPlayer() {
+    const cx = player.x + player.width / 2;
+    const bottomY = player.y + player.height;
+    const bob = player.state === "idle" ? Math.sin(player.animTime) * 1.5 : 0;
+    const legSwing = player.state === "run" ? Math.sin(player.animTime) * 7 : 0;
+
+    ctx.save();
+
+    // Wind-reactive scarf
+    ctx.strokeStyle = "#e63946";
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx, player.y + 15 + bob);
+    const scarfTipX = cx - player.facing * 12 + env.wind * 5;
+    const scarfTipY = player.y + 18 + bob + Math.sin(env.time * 8) * 2;
+    ctx.lineTo(scarfTipX, scarfTipY);
+    ctx.stroke();
+
+    // Legs
+    ctx.strokeStyle = "#edf2f4";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx - 3, player.y + 28 + bob);
+    ctx.lineTo(cx - 4 + legSwing, bottomY);
+    ctx.moveTo(cx + 3, player.y + 28 + bob);
+    ctx.lineTo(cx + 4 - legSwing, bottomY);
+    ctx.stroke();
+
+    // Torso
+    ctx.fillStyle = "#457b9d";
+    ctx.fillRect(cx - 7, player.y + 13 + bob, 14, 16);
+
+    // Head
+    ctx.fillStyle = "#f1faee";
+    ctx.beginPath();
+    ctx.arc(cx, player.y + 8 + bob, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eye facing direction
+    ctx.fillStyle = "#1d3557";
+    ctx.beginPath();
+    ctx.arc(cx + player.facing * 3.5, player.y + 7 + bob, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
 function renderHUD() {
     ctx.fillStyle = "rgba(237, 242, 244, 0.78)";
     ctx.font = "13px system-ui, sans-serif";
     ctx.textAlign = "left";
     ctx.fillText(
-        `Wind: ${env.wind.toFixed(1)}  |  [←/→] Wind  |  [Space] Bridge  |  [E] Lever  |  Click strings`,
+        `Wind: ${env.wind.toFixed(1)}  |  [A/D/W] Move & Jump  |  [←/→] Wind  |  [Space] Bridge  |  [E] Lever`,
         16,
         26
     );
@@ -518,6 +659,7 @@ function render() {
     renderMirrors();
     renderSwitches();
     renderBridge();
+    renderPlayer();
     renderHUD();
 }
 
